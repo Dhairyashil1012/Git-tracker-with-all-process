@@ -5,7 +5,7 @@ import numpy as np
 
 from ultralytics import YOLO
 from process.sort import Sort
-from models.modelload import load_model
+from process.modelload import load_model
 from process.preprocess import preprocess
 from process.postprocess import postprocess
 
