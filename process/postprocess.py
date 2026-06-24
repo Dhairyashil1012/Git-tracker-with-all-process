@@ -1,11 +1,10 @@
-import time
 import numpy as np
 
 from process.sort import Sort
 from process.visualization import visualize_tracking
+from process.classifier import classify
 from process.kafka_producer import send_tracking_data
-
-
+TOPIC_NAME = "tracking_metadata"
 tracker = Sort(
     max_age=30,
     min_hits=5,
@@ -14,8 +13,16 @@ tracker = Sort(
 
 CONF_THRESHOLD = 0.5
 
+# Store classification result for each track
+classification_cache = {}
 
-def postprocess(frame, results):
+
+def postprocess(
+    frame,
+    results,
+    frame_number,
+    video_file_name
+):
 
     result = results[0]
 
@@ -24,6 +31,10 @@ def postprocess(frame, results):
     class_ids = result.boxes.cls.cpu().numpy()
 
     detections = []
+
+    # ==========================================
+    # YOLO DETECTIONS
+    # ==========================================
 
     for box, score, class_id in zip(
         boxes,
@@ -46,32 +57,35 @@ def postprocess(frame, results):
         ])
 
     if len(detections) == 0:
+
         detections = np.empty((0, 6))
+
     else:
+
         detections = np.array(detections)
 
-    # SORT expects [x1, y1, x2, y2, score]
-    sort_detections = (
-        detections[:, :5]
-        if len(detections) > 0
-        else np.empty((0, 5))
-    )
+    # ==========================================
+    # SORT TRACKER
+    # ==========================================
 
-    tracked_objects = tracker.update(
-        sort_detections
-    )
+    if len(detections) == 0:
+
+        tracked_objects = np.empty((0, 5))
+
+    else:
+
+        sort_detections = detections[:, :5]
+
+        tracked_objects = tracker.update(
+            sort_detections
+        )
 
     tracked_results = []
- 
-    metadata = {
-        "object_count": len(tracked_objects),
-        "objects": []
-    }
 
-    # NOTE:
-    # This assumes tracked_objects and detections
-    # are still aligned. For production systems,
-    # a better association strategy should be used.
+    # ==========================================
+    # TRACK + CLASSIFICATION + METADATA
+    # ==========================================
+
     for track, detection in zip(
         tracked_objects,
         detections
@@ -79,38 +93,126 @@ def postprocess(frame, results):
 
         x1, y1, x2, y2, track_id = track
 
+        confidence = float(detection[4])
+
         class_id = int(detection[5])
 
-        class_name = result.names[class_id]
+        detection_label = result.names[class_id]
 
-        tracked_results.append([
-            x1,
-            y1,
-            x2,
-            y2,
-            track_id,
-            class_name
-        ])
+        x1i = max(0, int(x1))
+        y1i = max(0, int(y1))
+        x2i = min(frame.shape[1], int(x2))
+        y2i = min(frame.shape[0], int(y2))
 
-        metadata["objects"].append({
-            "track_id": int(track_id),
-            "class_id": int(class_id),
-            "class_name": class_name,
-            "confidence": float(detection[4]),
-            "bbox": {
-                "x1": float(x1),
-                "y1": float(y1),
-                "x2": float(x2),
-                "y2": float(y2)
-            }
-        })
+        crop = frame[
+            y1i:y2i,
+            x1i:x2i
+        ]
 
-    # Send metadata to Kafka
-    if metadata["object_count"] > 0:
-        send_tracking_data(
-            topic="tracking_metadata",
-            tracking_data=metadata
+        track_id = int(track_id)
+
+        # ==========================================
+        # SECONDARY CLASSIFICATION
+        # ==========================================
+
+        if track_id not in classification_cache:
+
+            classification_cache[
+                track_id
+            ] = classify(crop)
+
+        classification_label = (
+            classification_cache[
+                track_id
+            ]
         )
+
+        # ==========================================
+        # SPATIAL METADATA
+        # ==========================================
+
+        width = int(x2 - x1)
+        height = int(y2 - y1)
+
+        center_x = int(
+            (x1 + x2) / 2
+        )
+
+        center_y = int(
+            (y1 + y2) / 2
+        )
+
+        # ==========================================
+        # KAFKA METADATA
+        # ==========================================
+
+        metadata = {
+
+            "video_file":
+                video_file_name,
+
+            "file_type":
+                video_file_name.split(".")[-1],
+
+            "frame_number":
+                frame_number,
+
+            "track_id":
+                track_id,
+
+            "primary_class_id":
+                class_id,
+
+            "primary_class_name":
+                detection_label,
+
+            "primary_confidence":
+                round(
+                    confidence,
+                    4
+                ),
+
+            "secondary_classification":
+                classification_label,
+
+            "bbox": {
+
+                "x1": int(x1),
+                "y1": int(y1),
+                "x2": int(x2),
+                "y2": int(y2)
+            },
+
+            "width":
+                width,
+
+            "height":
+                height,
+
+            "center_x":
+                center_x,
+
+            "center_y":
+                center_y
+        }
+
+        # ==========================================
+        # DEBUG / KAFKA SEND
+        # ==========================================
+        print(metadata)
+
+        send_tracking_data(
+            TOPIC_NAME,
+            metadata
+        )
+
+        tracked_results.append(
+            metadata
+        )
+
+    # ==========================================
+    # VISUALIZATION
+    # ==========================================
 
     output_frame = visualize_tracking(
         frame,

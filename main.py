@@ -1,15 +1,10 @@
 import os
 import sys
 import cv2
-import numpy as np
 
-from ultralytics import YOLO
-from process.sort import Sort
 from process.modelload import load_model
 from process.preprocess import preprocess
 from process.postprocess import postprocess
-
-
 
 
 def inference(frame, model):
@@ -20,8 +15,6 @@ def inference(frame, model):
     )
 
     return results
-
-
 
 
 def main():
@@ -40,9 +33,34 @@ def main():
         print("\n[ERROR] Video file not found.")
         sys.exit()
 
+    # ==========================================
+    # VIDEO FILE INFO
+    # ==========================================
+
+    video_file_name = os.path.basename(
+        video_path
+    )
+
+    print(
+        f"\nProcessing Video: "
+        f"{video_file_name}\n"
+    )
+
+    # ==========================================
+    # LOAD MODEL
+    # ==========================================
+
     model = load_model()
 
+    frame_number = 0
+
+    # ==========================================
+    # PROCESS VIDEO
+    # ==========================================
+
     for frame in preprocess(video_path):
+
+        frame_number += 1
 
         results = inference(
             frame,
@@ -50,12 +68,14 @@ def main():
         )
 
         output_frame = postprocess(
-            frame,
-            results
+            frame=frame,
+            results=results,
+            frame_number=frame_number,
+            video_file_name=video_file_name
         )
 
         cv2.imshow(
-            "YOLO + SORT Tracking",
+            "YOLO + SORT + Classification",
             output_frame
         )
 
@@ -66,9 +86,10 @@ def main():
 
     cv2.destroyAllWindows()
 
-# =========================================================
+
+# ==========================================
 # DRIVER CODE
-# =========================================================
+# ==========================================
 
 if __name__ == "__main__":
 
