@@ -7,17 +7,34 @@ from process.preprocess import preprocess
 from process.postprocess import postprocess
 
 
+import torch
+import torch
+import onnxruntime as ort
+
+print("=" * 60)
+print("PyTorch CUDA :", torch.cuda.is_available())
+print("Torch GPU    :", torch.cuda.get_device_name(0))
+print("ONNX Provider:", ort.get_available_providers())
+print("=" * 60)
+
+DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
+
 def inference(frame, model):
 
     results = model.predict(
-        frame,
+        source=frame,
+        device=DEVICE,
+        imgsz=640,
+        half=True,
         verbose=False
     )
 
     return results
 
 
-def main():
+
+
+def main(): 
 
     if len(sys.argv) < 2:
 
@@ -58,34 +75,34 @@ def main():
     # PROCESS VIDEO
     # ==========================================
 
-    for frame in preprocess(video_path):
+    while True:
 
-        frame_number += 1
+        for frame in preprocess(video_path):
 
-        results = inference(
-            frame,
-            model
-        )
+            frame_number += 1
 
-        output_frame = postprocess(
-            frame=frame,
-            results=results,
-            frame_number=frame_number,
-            video_file_name=video_file_name
-        )
+            results = inference(
+                frame,
+                model
+            )
 
-        cv2.imshow(
-            "YOLO + SORT + Classification",
-            output_frame
-        )
+            output_frame = postprocess(
+                frame=frame,
+                results=results,
+                frame_number=frame_number,
+                video_file_name=video_file_name
+            )
 
-        key = cv2.waitKey(1)
+            cv2.imshow(
+                "YOLO + SORT + Classification",
+                output_frame
+            )
 
-        if key == ord('q'):
-            break
+            key = cv2.waitKey(1)
 
-    cv2.destroyAllWindows()
-
+            if key == ord('q'):
+                cv2.destroyAllWindows()
+                return
 
 # ==========================================
 # DRIVER CODE

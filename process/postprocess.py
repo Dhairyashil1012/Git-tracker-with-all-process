@@ -117,9 +117,7 @@ def postprocess(
 
         if track_id not in classification_cache:
 
-            classification_cache[
-                track_id
-            ] = classify(crop)
+            classification_cache[track_id] = classify(crop)
 
         classification_label = (
             classification_cache[

@@ -1,46 +1,74 @@
+import os
 import cv2
 import numpy as np
 import onnxruntime as ort
 
-MODEL_PATH = r"D:\Dhairyashil Projects\Git-tracker-with-all-process\process\models\final_model.onnx"
+# ==========================================
+# MODEL PATHS
+# ==========================================
 
-LABEL_PATH = r"D:\Dhairyashil Projects\Git-tracker-with-all-process\process\models\labels.txt"
+MODEL_DIR = "process/models"
+
+MODEL_PATH = os.path.join(
+    MODEL_DIR,
+    "final_model.onnx"
+)
+
+LABEL_PATH = os.path.join(
+    MODEL_DIR,
+    "labels.txt"
+)
+
+# ==========================================
+# CREATE ONNX SESSION
+# ==========================================
+
+available_providers = ort.get_available_providers()
+
+if "CUDAExecutionProvider" in available_providers:
+
+    PROVIDER = ["CUDAExecutionProvider"]
+
+else:
+
+    PROVIDER = ["CPUExecutionProvider"]
+
+print(f"\nUsing ONNX Provider : {PROVIDER[0]}")
 
 session = ort.InferenceSession(
     MODEL_PATH,
-    providers=["CPUExecutionProvider"]
+    providers=PROVIDER
 )
 
+# ==========================================
+# LOAD LABELS
+# ==========================================
+
 with open(LABEL_PATH, "r") as f:
+
     labels = [
         line.strip()
-        for line in f.readlines()
+        for line in f
         if line.strip()
     ]
 
-print("\nLoaded Labels:")
-for idx, label in enumerate(labels):
-    print(f"{idx}: {label}")
+print(f"Loaded {len(labels)} labels")
 
-print(
-    "\nModel Input Shape:",
-    session.get_inputs()[0].shape
-)
+# ==========================================
+# CACHE INPUT NAME
+# ==========================================
 
-print(
-    "Model Output Shape:",
-    session.get_outputs()[0].shape
-)
+input_name = session.get_inputs()[0].name
 
+# ==========================================
+# CLASSIFICATION
+# ==========================================
 
 def classify(crop):
 
     try:
 
-        if crop is None:
-            return "Unknown"
-
-        if crop.size == 0:
+        if crop is None or crop.size == 0:
             return "Unknown"
 
         crop = cv2.resize(
@@ -48,9 +76,9 @@ def classify(crop):
             (224, 224)
         )
 
-        crop = crop.astype(
-            np.float32
-        ) / 255.0
+        crop = crop.astype(np.float32)
+
+        crop /= 255.0
 
         crop = np.transpose(
             crop,
@@ -62,41 +90,22 @@ def classify(crop):
             axis=0
         )
 
-        input_name = (
-            session.get_inputs()[0].name
-        )
-
-        outputs = session.run(
+        output = session.run(
             None,
-            {input_name: crop}
-        )
+            {
+                input_name: crop
+            }
+        )[0]
 
-        output = outputs[0]
-
-        pred_idx = int(
-            np.argmax(output)
-        )
-
-        print(
-            f"Prediction Index: {pred_idx}"
-        )
-
-        print(
-            f"Labels Count: {len(labels)}"
-        )
+        pred_idx = int(np.argmax(output))
 
         if pred_idx >= len(labels):
-
-            return (
-                f"Class_{pred_idx}"
-            )
+            return "Unknown"
 
         return labels[pred_idx]
 
     except Exception as e:
 
-        print(
-            f"Classification Error: {e}"
-        )
+        print(f"Classification Error : {e}")
 
         return "Unknown"
